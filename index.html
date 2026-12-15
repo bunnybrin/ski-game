@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Powder Run — сноуборд-спуск</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b2a4a">
+<meta name="description" content="Powder Run — нескінченний сноубордичний спуск від лавини.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Powder Run">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="controls" aria-label="Керування">
+  <div class="top-buttons">
+    <button type="button" class="ctl small" data-input="mute" aria-label="Звук">&#9835;</button>
+    <button type="button" class="ctl small" data-input="pause" aria-label="Пауза">&#10074;&#10074;</button>
+  </div>
+  <div class="side left">
+    <button type="button" class="ctl big" data-input="left" aria-label="Вліво">&#9664;</button>
+  </div>
+  <div class="mid left-mid">
+    <button type="button" class="ctl" data-input="up" aria-label="Гальмо">&#9650;</button>
+    <button type="button" class="ctl" data-input="down" aria-label="Присісти">&#9660;</button>
+  </div>
+  <div class="mid right-mid">
+    <button type="button" class="ctl action" data-input="action" aria-label="Трюк">&#9733;</button>
+  </div>
+  <div class="side right">
+    <button type="button" class="ctl big" data-input="right" aria-label="Вправо">&#9654;</button>
+  </div>
+</div>
+
+<noscript><p class="noscript">Для гри Powder Run потрібен увімкнений JavaScript.</p></noscript>
+
+<script type="module" src="js/main.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
