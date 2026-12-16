@@ -1,5 +1,7 @@
 // Keyboard, touch-button and canvas-tap input.
 const DIRS = ['left', 'right', 'up', 'down'];
+// Inputs whose held state is tracked (the grab button is held for grabs).
+const HELD = [...DIRS, 'action'];
 const KEY_MAP = {
   ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right',
@@ -11,10 +13,10 @@ const KEY_MAP = {
 };
 
 export function createInput(canvas) {
-  const state = { left: false, right: false, up: false, down: false };
+  const state = { left: false, right: false, up: false, down: false, action: false };
   let queue = [];
-  const keysHeld = { left: new Set(), right: new Set(), up: new Set(), down: new Set() };
-  const ptrHeld = { left: new Set(), right: new Set(), up: new Set(), down: new Set() };
+  const keysHeld = { left: new Set(), right: new Set(), up: new Set(), down: new Set(), action: new Set() };
+  const ptrHeld = { left: new Set(), right: new Set(), up: new Set(), down: new Set(), action: new Set() };
   const cleanups = [];
 
   function on(target, type, fn, opts) {
@@ -32,7 +34,7 @@ export function createInput(canvas) {
     const name = KEY_MAP[e.code];
     if (!name) return;
     e.preventDefault();
-    if (DIRS.includes(name)) {
+    if (HELD.includes(name)) {
       keysHeld[name].add(e.code);
       refresh(name);
     }
@@ -42,14 +44,14 @@ export function createInput(canvas) {
     const name = KEY_MAP[e.code];
     if (!name) return;
     e.preventDefault();
-    if (DIRS.includes(name)) {
+    if (HELD.includes(name)) {
       keysHeld[name].delete(e.code);
       refresh(name);
     }
   });
 
   function clearHeld() {
-    for (const d of DIRS) {
+    for (const d of HELD) {
       keysHeld[d].clear();
       ptrHeld[d].clear();
       state[d] = false;
@@ -63,7 +65,7 @@ export function createInput(canvas) {
   const buttons = Array.from(document.querySelectorAll('[data-input]'));
   for (const btn of buttons) {
     const name = btn.dataset.input;
-    const isDir = DIRS.includes(name);
+    const isDir = HELD.includes(name);
     const release = (e) => {
       if (isDir) {
         ptrHeld[name].delete(e.pointerId);
@@ -96,13 +98,20 @@ export function createInput(canvas) {
     on(btn, 'touchstart', (e) => e.preventDefault(), { passive: false });
   }
 
-  // Canvas tap -> action
+  // Canvas tap -> action (press and hold anywhere = hold the grab)
   on(canvas, 'pointerdown', (e) => {
     if (e.target !== canvas) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
+    ptrHeld.action.add('c' + e.pointerId);
+    refresh('action');
     press('action');
   });
+  const canvasUp = (e) => {
+    if (ptrHeld.action.delete('c' + e.pointerId)) refresh('action');
+  };
+  on(window, 'pointerup', canvasUp);
+  on(window, 'pointercancel', canvasUp);
   on(canvas, 'contextmenu', (e) => e.preventDefault());
   on(document, 'contextmenu', (e) => {
     if (e.target && e.target.closest && e.target.closest('#controls')) e.preventDefault();

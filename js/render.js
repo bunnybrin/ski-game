@@ -4,10 +4,12 @@ import { clamp, TAU } from './util.js';
 import { UPM } from './world.js';
 import { AV_MAX_GAP } from './game.js';
 import { P_SNOW, P_SPARK, P_CLOUD, P_GOLD } from './particles.js';
+import {
+  rr, ellipse, SHADOW, drawZoneBase, drawZoneGround, drawOverhead, drawPylon, drawFlags, drawHut,
+  drawFence, drawWoodpile, drawSnowman, drawHole, drawTent, drawFisher, drawRatrak
+} from './scenery.js';
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-const SNOW = '#edf3fa';
-const SHADOW = 'rgba(56, 86, 140, 0.17)';
 const TREE_PAL = [
   ['#1d5646', '#2e7a5f', '#45a07a'],
   ['#1b4b52', '#2a6b6e', '#3f8f8c'],
@@ -34,21 +36,6 @@ const NPC_PAL = [
   { jacket: '#e2468a', shade: '#bb2c6a', stripe: '#ffe1ef', pants: '#23314f', glove: '#222', hat: '#2c8fe8', pom: '#fff', skin: '#c98d68', goggle: '#222a3a', lens: '#ffb3d9', board: '#2c8fe8', boardEdge: '#1b2638', boardArt: '#ffffff' },
   { jacket: '#2c8fe8', shade: '#1d6fc0', stripe: '#dcefff', pants: '#3c3c46', glove: '#222', hat: '#ff8a3d', pom: '#fff', skin: '#f3c6a0', goggle: '#222a3a', lens: '#ffe08a', board: '#ffffff', boardEdge: '#1b2638', boardArt: '#2c8fe8' }
 ];
-
-function rr(ctx, x, y, w, h, r) {
-  r = Math.min(r, w / 2, h / 2);
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function ellipse(ctx, x, y, rx, ry, rot = 0) {
-  ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot));
-  ctx.ellipse(x, y, rx, ry, rot, 0, TAU);
-}
 
 export class Renderer {
   constructor(canvas) {
@@ -104,24 +91,27 @@ export class Renderer {
       ctx.rotate(swayK * Math.sin(game.time * 1.8) * 0.024);
       ctx.translate(-cx, -cy);
     }
-    ctx.fillStyle = SNOW;
-    ctx.fillRect(L - 60, T - 60, this.viewW + 120, this.viewH + 120);
+    drawZoneBase(ctx, game.world.plan, L, T, this.viewW, this.viewH);
 
     const vx0 = L - 40, vx1 = L + this.viewW + 40, vy0 = T - 40, vy1 = T + this.viewH + 130;
     const t = game.time;
     this.drawGround(ctx, game, vx0, vy0, vx1, vy1, t);
+    drawZoneGround(ctx, game, L, T, this.viewW, this.viewH, t);
+    this.drawIce(ctx, game, vx0, vy0, vx1, vy1);
     this.drawBallTracks(ctx, game.ballTracks);
     this.drawTrail(ctx, game.trail);
 
     // Depth-sorted sprites. Rails are long, so look further up for them.
     const list = this.list;
     list.length = 0;
-    game.world.each(vx0, vy0 - 340, vx1, vy1, (c) => {
+    const vy1s = vy1 + 60; // tall things (lift pylons) reach up into view from below
+    game.world.each(vx0, vy0 - 340, vx1, vy1s, (c) => {
       for (const o of c.objs) {
-        if (o.x < vx0 - 60 || o.x > vx1 + 60 || o.y >= vy1 || (o.type === 'item' && o.taken)) continue;
-        if (o.y > vy0 || (o.type === 'rail' && o.y + o.len > vy0)) list.push(o);
+        if (o.x < vx0 - 70 || o.x > vx1 + 70 || o.y >= vy1s || (o.type === 'item' && o.taken)) continue;
+        if (o.y > vy0 || ((o.type === 'rail' || o.type === 'flags') && o.y + o.len > vy0)) list.push(o);
       }
     });
+    for (const k of game.ratraks) if (k.y > vy0 - 60 && k.y < vy1 + 60) list.push(k);
     for (const n of game.npcs) if (n.y > vy0 && n.y < vy1) list.push(n);
     for (const b of game.balls) if (b.warn <= 0 && b.y > vy0 && b.y < vy1 + 40) list.push(b);
     for (const d of game.deer) if (d.y > vy0 && d.y < vy1 + 40) list.push(d);
@@ -133,20 +123,26 @@ export class Renderer {
       else if (o.kind === 'ski' || o.kind === 'board') this.drawNPC(ctx, o);
       else if (o.type === 'ball') this.drawBall(ctx, o);
       else if (o.type === 'deer') this.drawDeer(ctx, o);
+      else if (o.type === 'ratrak') drawRatrak(ctx, o, t);
       else this.drawObj(ctx, o, t);
     }
 
     this.drawParticles(ctx, game.particles);
+    drawOverhead(ctx, game, L, T, this.viewW, this.viewH, t);
     if (game.av.active) this.drawAvalanche(ctx, game.av, L, T, this.viewW, this.viewH, t);
 
     // ---- screen space ----
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawSnowfall(ctx, game);
     this.drawDanger(ctx, game, t);
+    if (ui.state === 'playing') this.drawLive(ctx, game);
     this.drawPopups(ctx, game, camL, camT);
-    if (ui.state === 'playing' || ui.state === 'paused') this.drawHUD(ctx, game, ui);
+    if (ui.state === 'playing' || ui.state === 'paused') {
+      this.drawHUD(ctx, game, ui);
+      if (ui.state === 'playing') this.drawBanner(ctx, game);
+    }
     if (ui.state === 'title') this.drawTitle(ctx, game, ui);
-    else if (ui.state === 'paused') this.drawPause(ctx, ui);
+    else if (ui.state === 'paused') this.drawPause(ctx, ui, game);
     else if (ui.state === 'over') this.drawOver(ctx, game, ui);
   }
 
@@ -190,9 +186,13 @@ export class Renderer {
       }
     }
 
+  }
+
+  drawIce(ctx, game, x0, y0, x1, y1) {
     // Ice patches.
     game.world.each(x0, y0, x1, y1, (c) => {
       for (const g of c.ground) {
+        if (g.type !== 'ice') continue;
         if (g.x + g.rx < x0 || g.x - g.rx > x1 || g.y + g.ry < y0 || g.y - g.ry > y1) continue;
         ctx.save();
         ctx.translate(g.x, g.y);
@@ -250,11 +250,45 @@ export class Renderer {
       case 'gate': return this.drawGate(ctx, o, t);
       case 'rail': return this.drawRail(ctx, o);
       case 'item': return o.kind === 'jager' ? this.drawJager(ctx, o, t) : this.drawFlake(ctx, o, t);
+      case 'pylon': return drawPylon(ctx, o);
+      case 'flags': return drawFlags(ctx, o, t);
+      case 'hut': return drawHut(ctx, o, t);
+      case 'fence': return drawFence(ctx, o);
+      case 'woodpile': return drawWoodpile(ctx, o);
+      case 'snowman': return drawSnowman(ctx, o, t);
+      case 'hole': return drawHole(ctx, o, t);
+      case 'tent': return drawTent(ctx, o);
+      case 'fisher': return drawFisher(ctx, o, t);
       default:
     }
   }
 
+  /** Trees are drawn from cached offscreen sprites (one per variant and size step). */
   drawTree(ctx, o) {
+    const res = this.scale * this.dpr;
+    if (this.spriteRes !== res) {
+      this.sprites = new Map();
+      this.spriteRes = res;
+    }
+    const sb = Math.round(o.s * 20) / 20;
+    const key = o.v * 100 + Math.round(sb * 20);
+    let sp = this.sprites.get(key);
+    if (!sp) {
+      const left = 30 * sb, right = 44 * sb, top = 80 * sb, bottom = 12 * sb;
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil((left + right) * res) + 2;
+      cv.height = Math.ceil((top + bottom) * res) + 2;
+      const c2 = cv.getContext('2d');
+      c2.scale(res, res);
+      c2.translate(left, top);
+      this.drawTreeRaw(c2, { x: 0, y: 0, s: sb, v: o.v });
+      sp = { cv, left, top, w: cv.width / res, h: cv.height / res };
+      this.sprites.set(key, sp);
+    }
+    ctx.drawImage(sp.cv, o.x - sp.left, o.y - sp.top, sp.w, sp.h);
+  }
+
+  drawTreeRaw(ctx, o) {
     const { x, y, s } = o;
     const pal = TREE_PAL[o.v];
     ctx.fillStyle = SHADOW;
@@ -390,7 +424,7 @@ export class Renderer {
 
   drawKicker(ctx, o) {
     const { x, y, w, l } = o;
-    const H = 13;
+    const H = 13 * (o.pow || 1) * (o.pow > 1.1 ? 1.25 : 1);
     const top = y - l / 2, lip = y + l / 2;
     ctx.fillStyle = 'rgba(56, 86, 140, 0.22)';
     ctx.beginPath();
@@ -826,10 +860,11 @@ export class Renderer {
 
   // ---------------------------------------------------------------- riders
   /** Board seen on the (foreshortened) ground plane, pointing along heading `a`. */
-  drawBoard(ctx, a, P, ski = false) {
+  drawBoard(ctx, a, P, ski = false, under = false, shift = 0) {
     ctx.save();
     ctx.scale(1, 0.55);
     ctx.rotate(Math.PI / 2 - a);
+    if (shift) ctx.translate(shift, 0);
     if (ski) {
       ctx.fillStyle = P.board;
       ctx.strokeStyle = P.boardEdge;
@@ -840,6 +875,23 @@ export class Renderer {
         ctx.fill();
         ctx.stroke();
       }
+    } else if (under) {
+      // The base (underside) shows during flips: dark with a bold graphic.
+      ctx.fillStyle = P.boardEdge;
+      ctx.beginPath();
+      rr(ctx, -17, -5.2, 34, 10.4, 5.2);
+      ctx.fill();
+      ctx.fillStyle = '#2b3a5e';
+      ctx.beginPath();
+      rr(ctx, -15.8, -4, 31.6, 8, 4);
+      ctx.fill();
+      ctx.fillStyle = P.board;
+      ctx.beginPath();
+      ctx.moveTo(-9, -4); ctx.lineTo(-3, -4); ctx.lineTo(-7, 4); ctx.lineTo(-13, 4);
+      ctx.moveTo(3, -4); ctx.lineTo(9, -4); ctx.lineTo(5, 4); ctx.lineTo(-1, 4);
+      ctx.fill();
+      ctx.fillStyle = P.boardArt;
+      ctx.fillRect(10, -4, 3, 8);
     } else {
       ctx.fillStyle = P.boardEdge;
       ctx.beginPath();
@@ -860,7 +912,7 @@ export class Renderer {
 
   /**
    * Stylised rider standing on the board. Origin = board centre on the ground.
-   * f: { a (board heading on screen), crouch, lean, wide, back, arms }
+   * f: { a (board heading on screen), crouch, lean, wide, back, arms, grab }
    */
   drawFigure(ctx, P, f) {
     const phi = Math.PI / 2 - f.a;
@@ -888,39 +940,58 @@ export class Renderer {
     ctx.translate(0, hipY);
     ctx.rotate(f.lean);
     // arms (behind torso when seen from the back)
-    const drawArms = () => {
-      let hl, hr;
-      switch (f.arms) {
-        case 'tuck': hl = [-4, -3]; hr = [4, -3]; break;
-        case 'brake': hl = [-tw - 6, -14]; hr = [tw + 6, -14]; break;
-        case 'grab': hl = [-tw - 7, -16]; hr = [3, -hipY - 3]; break;
-        case 'poles': hl = [-tw - 4, -2]; hr = [tw + 4, -2]; break;
-        case 'flail': hl = [-tw - 6, -18]; hr = [tw + 7, -17]; break;
-        default: hl = [-tw - 7, -3]; hr = [tw + 7, -4];
+    let hl, hr, grabHand = null;
+    switch (f.arms) {
+      case 'tuck': hl = [-4, -3]; hr = [4, -3]; break;
+      case 'brake': hl = [-tw - 6, -14]; hr = [tw + 6, -14]; break;
+      case 'grab': {
+        // Hand target on the board, from the board's axis (N = nose, T = toe side).
+        const nx = Math.cos(phi) * 15, ny = Math.sin(phi) * 15 * 0.55;
+        let tx = -Math.sin(phi) * 5, ty = Math.cos(phi) * 5 * 0.55;
+        if (ty < 0) { tx = -tx; ty = -ty; }
+        const at = {
+          indy: [0.05, 1], mute: [0.45, 1], melon: [0.2, -1], stalefish: [-0.35, -1], nose: [1, 0], tail: [-1, 0]
+        }[f.grab || 'indy'];
+        const gx = nx * at[0] + tx * at[1], gy = ny * at[0] + ty * at[1];
+        // into the torso frame (undo hip offset and lean)
+        const c = Math.cos(-f.lean), s = Math.sin(-f.lean);
+        const lx = gx * c - (gy - hipY) * s, ly = gx * s + (gy - hipY) * c;
+        const free = [lx < 0 ? tw + 9 : -tw - 9, -21];
+        if (lx < 0) { hl = [lx, ly]; hr = free; grabHand = hl; } else { hr = [lx, ly]; hl = free; grabHand = hr; }
+        break;
       }
-      ctx.strokeStyle = P.jacket;
-      ctx.lineWidth = 3.6;
+      case 'poles': hl = [-tw - 4, -2]; hr = [tw + 4, -2]; break;
+      case 'flail': hl = [-tw - 6, -18]; hr = [tw + 7, -17]; break;
+      default: hl = [-tw - 7, -3]; hr = [tw + 7, -4];
+    }
+    ctx.strokeStyle = P.jacket;
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(-tw + 1, -11);
+    ctx.quadraticCurveTo(-tw - 3, -8, hl[0], hl[1]);
+    ctx.moveTo(tw - 1, -11);
+    ctx.quadraticCurveTo(tw + 3, -8, hr[0], hr[1]);
+    ctx.stroke();
+    ctx.fillStyle = P.glove;
+    ctx.beginPath();
+    ellipse(ctx, hl[0], hl[1], 2.1, 2.1);
+    ellipse(ctx, hr[0], hr[1], 2.1, 2.1);
+    ctx.fill();
+    if (grabHand) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(-tw + 1, -11);
-      ctx.quadraticCurveTo(-tw - 3, -8, hl[0], hl[1]);
-      ctx.moveTo(tw - 1, -11);
-      ctx.quadraticCurveTo(tw + 3, -8, hr[0], hr[1]);
+      ellipse(ctx, grabHand[0], grabHand[1], 3.6, 3.6);
       ctx.stroke();
-      ctx.fillStyle = P.glove;
+    }
+    if (f.arms === 'poles') {
+      ctx.strokeStyle = '#3a4258';
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ellipse(ctx, hl[0], hl[1], 2.1, 2.1);
-      ellipse(ctx, hr[0], hr[1], 2.1, 2.1);
-      ctx.fill();
-      if (f.arms === 'poles') {
-        ctx.strokeStyle = '#3a4258';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(hl[0], hl[1]); ctx.lineTo(hl[0] - 3, -hipY + 2);
-        ctx.moveTo(hr[0], hr[1]); ctx.lineTo(hr[0] + 3, -hipY + 2);
-        ctx.stroke();
-      }
-    };
-    drawArms();
+      ctx.moveTo(hl[0], hl[1]); ctx.lineTo(hl[0] - 3, -hipY + 2);
+      ctx.moveTo(hr[0], hr[1]); ctx.lineTo(hr[0] + 3, -hipY + 2);
+      ctx.stroke();
+    }
     // torso
     ctx.fillStyle = P.jacket;
     ctx.beginPath();
@@ -1029,23 +1100,63 @@ export class Renderer {
     const c = Math.cos(spin);
     const scale = 1 + r.z / 260;
     ctx.scale(scale, scale);
-    this.drawBoard(ctx, a, P);
+    // Flip: rotate about the hips; seen from above the body squashes, then shows upside down.
+    const flip = r.air ? r.flip : 0;
+    let k = 1;
+    if (Math.abs(flip) > 0.01) {
+      const cf = Math.cos(flip), sf = Math.sin(flip);
+      k = (cf < 0 ? -1 : 1) * Math.max(Math.abs(cf), 0.16);
+      this.drawFlipArcs(ctx, flip, r.flipTarget >= 0 ? 1 : -1);
+      ctx.translate(0, -13 - sf * 5);
+      ctx.scale(1 + 0.16 * Math.abs(sf), k);
+      ctx.translate(0, 13);
+    }
     let arms = 'out';
     if (r.grind) arms = 'brake';
-    else if (r.air && r.grab > 0) arms = 'grab';
+    else if (r.air && r.grab) arms = 'grab';
     else if (r.tuck && !r.air) arms = 'tuck';
     else if (r.brake && !r.air) arms = 'brake';
+    const gk = arms === 'grab' ? r.grab.key : null;
+    // grab "tweaks" twist or poke the board
+    const tweak = gk === 'melon' ? 0.32 : gk === 'mute' ? -0.32 : gk === 'stalefish' ? -0.22 : gk === 'indy' ? 0.12 : 0;
+    const shift = gk === 'nose' ? 3 : gk === 'tail' ? -3 : r.grind && r.slide === 'nose' ? 3 : r.grind && r.slide === 'tail' ? -3 : 0;
     const wide = 0.25 + 0.75 * Math.abs(Math.sin(a)) * 0.6 + 0.4 * Math.abs(c);
-    this.drawFigure(ctx, P, {
+    const fig = {
       a,
       crouch: arms === 'grab' ? 1 : r.tuck && !r.air ? 1 : r.air ? 0.4 : 0.25 + r.carve * 0.4,
       lean: r.lean,
       wide: clamp(wide, 0.3, 1),
       back: c < -0.1,
-      arms
-    });
+      arms,
+      grab: gk
+    };
+    if (k < 0) {
+      this.drawFigure(ctx, P, fig);
+      this.drawBoard(ctx, a + tweak, P, false, true, shift);
+    } else {
+      this.drawBoard(ctx, a + tweak, P, false, false, shift);
+      this.drawFigure(ctx, P, fig);
+    }
     ctx.restore();
     ctx.globalAlpha = 1;
+  }
+
+  /** Two motion arcs around the rider showing the flip direction. */
+  drawFlipArcs(ctx, flip, dir) {
+    const p = (Math.abs(flip) % TAU) / TAU;
+    ctx.save();
+    ctx.globalAlpha *= 0.55;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    const y = -14;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      const a0 = (dir > 0 ? -1 : 1) * p * TAU + (s < 0 ? Math.PI : 0);
+      ctx.ellipse(s * 15, y, 5, 17, 0, a0, a0 + 2.2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   drawDizzy(ctx, x, y, t) {
@@ -1272,26 +1383,56 @@ export class Renderer {
 
   drawPopups(ctx, game, camL, camT) {
     const u = this.ui;
-    for (const p of game.popups) {
-      const k = p.t / p.life;
-      const pop = p.t < 0.12 ? 0.6 + (p.t / 0.12) * 0.55 : p.t < 0.22 ? 1.15 - ((p.t - 0.12) / 0.1) * 0.15 : 1;
-      const alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
+    // place labels newest first; older ones get pushed up instead of overlapping
+    const placed = [];
+    const items = [];
+    for (let i = game.popups.length - 1; i >= 0; i--) {
+      const p = game.popups[i];
       let x, y;
       if (p.screen) {
         x = this.cssW / 2;
         y = this.cssH * 0.52 - p.t * 12;
       } else {
-        x = clamp((p.x - camL) * this.scale, 70 * u, this.cssW - 70 * u);
-        y = (p.y - camT) * this.scale - p.t * 46;
+        x = (p.x - camL) * this.scale;
+        y = Math.max((p.y - camT) * this.scale - p.t * 46, 120 * u);
       }
+      // keep the whole (possibly long) label on screen
+      const size = (p.screen && p.big ? 44 : p.big ? 26 : 20) * u;
+      ctx.font = `900 ${size}px ${FONT}`;
+      const half = Math.min(Math.max(ctx.measureText(p.text || '').width, (p.sub ? ctx.measureText(p.sub).width * 0.68 : 0)) / 2 + 10, this.cssW / 2);
+      x = clamp(x, Math.max(70 * u, half), this.cssW - Math.max(70 * u, half));
+      // wide labels would run under the HUD panels: keep them below
+      if (!p.screen && half * 2 > this.cssW - 300 * u) y = Math.max(y, 205 * u);
+      const top = size * 0.9, bot = p.sub ? size * 1.15 : size * 0.25;
+      if (!p.screen) {
+        for (let pass = 0; pass < 3; pass++) {
+          let moved = false;
+          for (const q of placed) {
+            if (Math.abs(q.x - x) < q.half + half && y + bot > q.y - q.top && y - top < q.y + q.bot) {
+              y = q.y - q.top - bot - 2;
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+        placed.push({ x, y, half, top, bot });
+      }
+      items.push({ p, x, y, size });
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const { p, x, y, size } = items[i];
+      const k = p.t / p.life;
+      const pop = p.t < 0.12 ? 0.6 + (p.t / 0.12) * 0.55 : p.t < 0.22 ? 1.15 - ((p.t - 0.12) / 0.1) * 0.15 : 1;
+      const alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(x, y);
       ctx.scale(pop, pop);
-      const size = (p.screen && p.big ? 44 : p.big ? 26 : 20) * u;
       const stroke = 'rgba(14, 30, 58, 0.85)';
-      if (p.text) this.text(ctx, p.text, 0, 0, size, { weight: 900, align: 'center', color: p.color, stroke, strokeW: size * 0.2 });
-      if (p.sub) this.text(ctx, p.sub, 0, (p.text ? size * 0.95 : 0), size * 0.68, { weight: 800, align: 'center', color: '#ffffff', stroke, strokeW: size * 0.16 });
+      // long trick names shrink to fit the screen
+      const maxW = (this.cssW - 16) / pop;
+      if (p.text) this.fitText(ctx, p.text, 0, 0, size, maxW, { weight: 900, align: 'center', color: p.color, stroke, strokeW: size * 0.2 });
+      if (p.sub) this.fitText(ctx, p.sub, 0, (p.text ? size * 0.95 : 0), size * 0.68, maxW, { weight: 800, align: 'center', color: '#ffffff', stroke, strokeW: size * 0.16 });
       ctx.restore();
     }
   }
@@ -1300,10 +1441,11 @@ export class Renderer {
     const u = this.ui, W = this.cssW;
     const pad = 10 * u;
     // left: distance + score
-    const lw = 150 * u, lh = 58 * u;
+    const lw = 150 * u, lh = 72 * u;
     this.panel(ctx, pad, pad, lw, lh, 12 * u);
     this.text(ctx, `${Math.floor(game.distance)} м`, pad + 12 * u, pad + 27 * u, 24 * u, { weight: 900 });
     this.text(ctx, `Очки: ${game.score}`, pad + 12 * u, pad + 48 * u, 14 * u, { weight: 700, color: '#bfe3ff' });
+    if (game.zone) this.text(ctx, game.zone.def.name, pad + 12 * u, pad + 64 * u, 11 * u, { weight: 800, color: '#8fe8d8' });
 
     // right: speed (+ mute) — below the on-screen buttons on touch devices
     const rw = 104 * u, rh = 40 * u;
@@ -1376,6 +1518,35 @@ export class Renderer {
       this.text(ctx, text, cx + 10 * u, y + 20 * u, 15 * u, { weight: 900, color: '#ffd84a' });
       ctx.fillStyle = '#ffd84a';
       ctx.fillRect(cx + 8 * u, y + ch - 4 * u, (cw - 16 * u) * clamp(game.comboT / 5, 0, 1), 2 * u);
+      y += ch + 6 * u;
+    }
+
+    // halfpipe combo
+    if (game.rider.pipe) {
+      const cw = 116 * u, ch = 30 * u;
+      this.panel(ctx, pad, y, cw, ch, 10 * u, 'rgba(10, 70, 90, 0.66)');
+      const m = 1 + 0.2 * Math.min(Math.max(game.pipeCombo - 1, 0), 10);
+      this.text(ctx, game.pipeCombo ? `Пайп ×${m.toFixed(1)}` : 'Хафпайп', pad + 10 * u, y + 20 * u, 15 * u, { weight: 900, color: '#8fe8ff' });
+      y += ch + 6 * u;
+    }
+
+    // groomer coming in from the side
+    for (const k of game.ratraks) {
+      const sx = (k.x - (game.cam.x - this.viewW / 2)) * this.scale;
+      const sy = (k.y - game.cam.y) * this.scale;
+      const H = this.cssH;
+      if (sx > -20 && sx < W + 20 && sy > -20 && sy < H + 20) continue;
+      const side = sx < 0 ? -1 : 1;
+      const ax = side < 0 ? 16 * u : W - 16 * u;
+      const ay = clamp(sy, 120 * u, H - 160 * u);
+      const flash = Math.floor(game.time * 6) % 2 === 0;
+      ctx.fillStyle = flash ? '#ffb02e' : '#ff6b5e';
+      ctx.beginPath();
+      ctx.moveTo(ax + side * 8 * u, ay);
+      ctx.lineTo(ax - side * 8 * u, ay - 11 * u);
+      ctx.lineTo(ax - side * 8 * u, ay + 11 * u);
+      ctx.fill();
+      this.text(ctx, 'Ратрак', ax - side * 12 * u, ay + 4 * u, 12 * u, { weight: 900, align: side < 0 ? 'left' : 'right', color: '#ffffff', stroke: 'rgba(14, 30, 58, 0.85)' });
     }
 
     // off-screen avalanche arrow
@@ -1428,6 +1599,86 @@ export class Renderer {
     }
   }
 
+  /** Text that shrinks to fit `maxW` pixels. */
+  fitText(ctx, str, x, y, size, maxW, opt = {}) {
+    ctx.font = `${opt.weight || 700} ${size}px ${FONT}`;
+    const w = ctx.measureText(str).width;
+    if (w > maxW) size = Math.max(8, size * maxW / w);
+    this.text(ctx, str, x, y, size, opt);
+  }
+
+  /** The trick name building up while in the air. */
+  drawLive(ctx, game) {
+    const r = game.rider;
+    if (!r.air || !game.live || r.crashed > 0) return;
+    const u = this.ui, W = this.cssW, H = this.cssH;
+    const size = 19 * u;
+    ctx.font = `900 ${size}px ${FONT}`;
+    const tw = Math.min(ctx.measureText(game.live).width, W - 40);
+    const y = H * (this.touch ? 0.6 : 0.64);
+    this.panel(ctx, W / 2 - tw / 2 - 14 * u, y - size * 1.05, tw + 28 * u, size * 1.55, 12 * u, 'rgba(14, 32, 62, 0.55)');
+    this.fitText(ctx, game.live, W / 2, y, size, W - 40, { weight: 900, align: 'center', color: '#ffe680', stroke: 'rgba(14, 30, 58, 0.8)', strokeW: size * 0.14 });
+  }
+
+  /** Zone name ribbon when entering a new zone. */
+  drawBanner(ctx, game) {
+    const b = game.banner;
+    if (!b) return;
+    const u = this.ui, W = this.cssW, H = this.cssH;
+    const k = b.t < 0.35 ? b.t / 0.35 : b.t > b.life - 0.5 ? (b.life - b.t) / 0.5 : 1;
+    const e = 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+    const size = 25 * u, sub = 12.5 * u;
+    ctx.font = `900 ${size}px ${FONT}`;
+    let w = ctx.measureText(b.title).width;
+    ctx.font = `700 ${sub}px ${FONT}`;
+    w = Math.min(W - 24, Math.max(w, ctx.measureText(b.sub).width) + 40 * u);
+    const h = 58 * u;
+    const y = H * 0.7 + (1 - e) * 30 * u;
+    ctx.save();
+    ctx.globalAlpha = e;
+    const x = (W - w) / 2;
+    this.panel(ctx, x, y, w, h, 14 * u, 'rgba(10, 60, 80, 0.82)');
+    ctx.fillStyle = '#16b3a2';
+    ctx.beginPath();
+    rr(ctx, x, y, w, 4 * u, 2 * u);
+    ctx.fill();
+    this.fitText(ctx, b.title, W / 2, y + 28 * u, size, w - 20, { weight: 900, align: 'center', color: '#ffffff' });
+    this.fitText(ctx, b.sub, W / 2, y + 47 * u, sub, w - 20, { weight: 700, align: 'center', color: '#bff3ea' });
+    ctx.restore();
+  }
+
+  trickLines() {
+    return this.touch
+      ? [
+        ['◀ ▶ у повітрі', 'оберти 180 / 360 / 540…'],
+        ['▲ / ▼ у повітрі', 'бекфліп / фронтфліп'],
+        ['★ або екран (тримай)', 'ґреб Інді — довше = більше'],
+        ['★ + ◀ ▶ ▲ ▼', "М'ют · Мелон · Нозґреб · Тейлґреб"],
+        ['★ двічі', 'Стейлфіш'],
+        ['Рейка рівно', '50-50; на рейці ▲ Нозслайд, ▼ Тейлслайд'],
+        ['Рейка під кутом', 'Боардслайд (або 270 на рейку)'],
+        ['★ на рейці', 'вистрибнути; ◀ ▶ — «270 з рейки»'],
+        ['Хафпайп ◀ ▶', 'розгойдуйся; чисто = вище й ×'],
+        ['В одному стрибку', 'трюки додаються: Бекфліп + 360…'],
+        ['Приземлення', 'чисто ×1.2 · хитко ×0.6'],
+        ['Повтор', 'менше очок — міняй трюки!']
+      ]
+      : [
+        ['← → у повітрі', 'оберти 180 / 360 / 540…'],
+        ['↑ / ↓ у повітрі', 'бекфліп / фронтфліп'],
+        ['Пробіл (тримай)', 'ґреб Інді — довше = більше'],
+        ['Пробіл + ← → ↑ ↓', "М'ют · Мелон · Нозґреб · Тейлґреб"],
+        ['Пробіл двічі', 'Стейлфіш'],
+        ['Рейка рівно', '50-50; на рейці ↑ Нозслайд, ↓ Тейлслайд'],
+        ['Рейка під кутом', 'Боардслайд (або 270 на рейку)'],
+        ['Пробіл на рейці', 'вистрибнути; ← → — «270 з рейки»'],
+        ['Хафпайп ← →', 'розгойдуйся; чисто = вище й ×'],
+        ['В одному стрибку', 'трюки додаються: Бекфліп + 360…'],
+        ['Приземлення', 'чисто ×1.2 · хитко ×0.6'],
+        ['Повтор', 'менше очок — міняй трюки!']
+      ];
+  }
+
   drawMuteIcon(ctx, x, y, s) {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -1473,8 +1724,8 @@ export class Renderer {
     ctx.fillRect(0, 0, W, H);
     const touch = this.touch;
     const lines = touch
-      ? [['◀ ▶', 'поворот дошки'], ['▼', 'присісти й розігнатися'], ['▲', 'гальмувати'], ['★', 'стрибок, у повітрі — ґреб'], ['◀ ▶ у повітрі', 'оберти 180°/360°…'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2']]
-      : [['← →', 'поворот дошки'], ['↓', 'прямо вниз і розгін'], ['↑', 'гальмувати'], ['Пробіл', 'стрибок, у повітрі — ґреб'], ['← → у повітрі', 'оберти 180°/360°…'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2'], ['P · M', 'пауза · звук']];
+      ? [['◀ ▶', 'поворот дошки'], ['▼ / ▲', 'розгін / гальмо'], ['★', 'стрибок; у повітрі тримай — ґреб'], ['◀ ▶ у повітрі', 'оберти 180°/360°…'], ['▲ ▼ у повітрі', 'бекфліп / фронтфліп'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2'], ['❚❚', 'пауза і всі трюки']]
+      : [['← →', 'поворот дошки'], ['↓ / ↑', 'розгін / гальмо'], ['Пробіл', 'стрибок; у повітрі тримай — ґреб'], ['← → у повітрі', 'оберти 180°/360°…'], ['↑ ↓ у повітрі', 'бекфліп / фронтфліп'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2'], ['P · M', 'пауза (усі трюки) · звук']];
     const lh = 21 * u;
     const w = Math.min(400 * u, W - 24);
     const h = 150 * u + lines.length * lh + 92 * u;
@@ -1483,13 +1734,13 @@ export class Renderer {
     let cy = y + 58 * u;
     this.drawTitleLogo(ctx, W / 2, cy, u);
     cy += 72 * u;
-    this.text(ctx, 'Мчи вниз схилом і тікай від лавини!', W / 2, cy, 14 * u, { weight: 700, align: 'center', color: '#ffd84a' });
+    this.fitText(ctx, 'Ліс, село, озеро, парк і хафпайп — тікай від лавини!', W / 2, cy, 14 * u, w - 20, { weight: 700, align: 'center', color: '#ffd84a' });
     cy += 30 * u;
     const kx = (W - w) / 2 + 22 * u;
     const dx = kx + (touch ? 110 : 116) * u;
     for (const [k, d] of lines) {
       this.text(ctx, k, kx, cy, 13 * u, { weight: 900, color: '#8fdcff' });
-      this.text(ctx, d, dx, cy, 13 * u, { weight: 600, color: '#e8f1ff' });
+      this.fitText(ctx, d, dx, cy, 13 * u, (W + w) / 2 - dx - 10, { weight: 600, color: '#e8f1ff' });
       cy += lh;
     }
     cy += 10 * u;
@@ -1503,12 +1754,25 @@ export class Renderer {
 
   drawPause(ctx, ui) {
     const u = this.ui, W = this.cssW, H = this.cssH;
-    ctx.fillStyle = 'rgba(10, 22, 44, 0.45)';
+    ctx.fillStyle = 'rgba(10, 22, 44, 0.5)';
     ctx.fillRect(0, 0, W, H);
-    const w = Math.min(320 * u, W - 24), h = 130 * u;
-    const { y } = this.card(ctx, w, h, H * 0.42);
-    this.text(ctx, 'Пауза', W / 2, y + 56 * u, 34 * u, { weight: 900, align: 'center' });
-    this.text(ctx, this.touch ? 'Торкнись ★ або ❚❚, щоб грати далі' : 'Пробіл або P — грати далі', W / 2, y + 94 * u, 14 * u, { weight: 700, align: 'center', color: '#bfe3ff' });
+    const lines = this.trickLines();
+    const fs = Math.max(11, 12.5 * u);
+    const lh = fs * 1.62;
+    const w = Math.min(460 * u, W - 16);
+    const h = 104 * u + lines.length * lh + 46 * u;
+    const yc = Math.min(H / 2, H - h / 2 - (this.touch ? 120 : 10));
+    const { x, y } = this.card(ctx, w, h, Math.max(h / 2 + 6, yc));
+    this.text(ctx, 'Пауза', W / 2, y + 42 * u, 30 * u, { weight: 900, align: 'center' });
+    this.text(ctx, 'Трюки', x + 16, y + 78 * u, 15 * u, { weight: 900, color: '#ffd84a' });
+    let cy = y + 78 * u + lh;
+    const kw = Math.min(w * 0.4, 168 * u);
+    for (const [k, d] of lines) {
+      this.fitText(ctx, k, x + 16, cy, fs, kw - 8, { weight: 900, color: '#8fdcff' });
+      this.fitText(ctx, d, x + 16 + kw, cy, fs, w - kw - 28, { weight: 600, color: '#e8f1ff' });
+      cy += lh;
+    }
+    this.fitText(ctx, this.touch ? 'Торкнись ★ або ❚❚, щоб грати далі' : 'Пробіл або P — грати далі', W / 2, y + h - 18 * u, 14 * u, w - 20, { weight: 700, align: 'center', color: '#bfe3ff' });
   }
 
   drawOver(ctx, game, ui) {
