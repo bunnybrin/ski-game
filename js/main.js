@@ -161,7 +161,12 @@ if (DEBUG) {
     teleport: (m) => game.debugTeleport(m),
     kicker: (d) => game.debugKicker(d),
     tree: (d) => game.debugTree(d),
-    avalanche: (gap) => game.debugAvalanche(gap)
+    avalanche: (gap) => game.debugAvalanche(gap),
+    jager: (d) => game.debugJager(d),
+    rock: (d) => game.debugRock(d),
+    rail: (d, len, box) => game.debugRail(d, len, box),
+    snowball: (dx, warn) => game.debugSnowball(dx, warn),
+    deer: (side, aheadT) => game.debugDeer(side, aheadT)
   };
 }
 

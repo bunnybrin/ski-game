@@ -115,6 +115,23 @@ export class World {
       }
     }
 
+    // Rail / box for grinding: a long narrow feature aligned downhill, with a
+    // clear run-in above and run-out below.
+    if (metres > 80 && rnd() < 0.16 + 0.1 * diff) {
+      const box = rnd() < 0.4;
+      const len = Math.round(R(170, 300));
+      for (let k = 0; k < 6; k++) {
+        const x = R(x0 + 60, x0 + CELL - 60), y = R(y0 + 70, y0 + CELL - len - 90);
+        let ok = true;
+        for (let d = -60; ok && d <= len + 90; d += 30) ok = safe(x, y + d) && free(x, y + d, 34);
+        if (ok) {
+          c.objs.push({ id: id(), type: 'rail', box, x, y, len, hw: box ? 10 : 4.5, h: box ? 9 : 11, r: 20 });
+          reserved.push([x - 46, y - 110, x + 46, y + len + 130]);
+          break;
+        }
+      }
+    }
+
     // Kicker (jump ramp) with a clear landing zone below it.
     if (metres > 40 && rnd() < 0.32) {
       const p = spot(46);
@@ -124,11 +141,11 @@ export class World {
       }
     }
 
-    // Collectibles.
-    if (rnd() < 0.22) {
+    // Collectibles: a bottle of Єгер (power-up) and snowflake lines.
+    if (rnd() < 0.16 + 0.04 * diff) {
       const p = spot(18);
       const oid = id();
-      if (p && !this.taken.has(oid)) c.objs.push({ id: oid, type: 'item', kind: 'cocoa', x: p[0], y: p[1], r: 12 });
+      if (p && !this.taken.has(oid)) c.objs.push({ id: oid, type: 'item', kind: 'jager', x: p[0], y: p[1], r: 12 });
     }
     if (rnd() < 0.38) {
       const p = spot(18);
@@ -191,6 +208,8 @@ export class World {
       if (p) c.objs.push({ id: id(), type: 'stump', x: p[0], y: p[1], s: R(0.85, 1.15), r: 8.5, h: 14, hard: true });
     }
 
+    // Objects smashed during Єгер-режим stay gone when the cell is regenerated.
+    if (this.taken.size) c.objs = c.objs.filter((o) => !this.taken.has(o.id));
     return c;
   }
 }
