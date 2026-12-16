@@ -94,6 +94,23 @@ export function createAudio() {
     pickup(t) { tone(988, t, 0.09, { type: 'square', vol: 0.12 }); tone(1480, t + 0.08, 0.18, { type: 'square', vol: 0.12 }); },
     gameover(t) { [392, 330, 262, 196].forEach((f, i) => tone(f, t + i * 0.2, 0.35, { type: 'triangle', vol: 0.3 })); },
     click(t) { tone(700, t, 0.05, { type: 'square', vol: 0.1 }); },
+    grind(t) {
+      // short metallic scrape
+      burst(t, 0.22, { type: 'bandpass', freq: 3400, freqTo: 2600, vol: 0.16, q: 6 });
+      tone(1870, t, 0.16, { type: 'sawtooth', vol: 0.025, slideTo: 1760 });
+    },
+    boost(t) {
+      tone(220, t, 0.45, { type: 'sawtooth', slideTo: 880, vol: 0.14 });
+      [440, 554.37, 659.25, 880].forEach((f, i) => tone(f, t + 0.08 + i * 0.05, 0.2, { type: 'triangle', vol: 0.18 }));
+      burst(t, 0.4, { type: 'highpass', freq: 800, freqTo: 4000, vol: 0.1 });
+    },
+    smash(t) {
+      burst(t, 0.28, { freq: 1800, freqTo: 200, vol: 0.38 });
+      tone(110, t, 0.2, { slideTo: 45, vol: 0.35 });
+    },
+    warn(t) { tone(620, t, 0.12, { type: 'square', vol: 0.09 }); tone(620, t + 0.18, 0.12, { type: 'square', vol: 0.09 }); },
+    roll(t) { burst(t, 0.7, { freq: 300, freqTo: 900, vol: 0.22 }); },
+    expire(t) { tone(660, t, 0.18, { type: 'triangle', slideTo: 330, vol: 0.18 }); },
     record(t) { [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, t + i * 0.09, 0.22, { type: 'triangle', vol: 0.25 })); }
   };
 

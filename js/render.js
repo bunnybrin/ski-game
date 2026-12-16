@@ -23,6 +23,11 @@ const RIDER_PAL = {
   hat: '#16b3a2', pom: '#ffffff', skin: '#f3c6a0', goggle: '#1c2440', lens: '#8fdcff',
   board: '#ffd23f', boardEdge: '#253049', boardArt: '#ff6a3d'
 };
+const GHOST_PAL = {
+  jacket: '#ffa24a', shade: '#ff8a2a', stripe: '#ffe2b8', pants: '#ff9a3d', glove: '#ff8a2a',
+  hat: '#ffb35a', pom: '#ffe2b8', skin: '#ffc27a', goggle: '#ff8a2a', lens: '#ffe2b8',
+  board: '#ffb35a', boardEdge: '#ff8a2a', boardArt: '#ffe2b8'
+};
 const NPC_PAL = [
   { jacket: '#7b5cff', shade: '#5a3fd6', stripe: '#e3dcff', pants: '#2b2b3d', glove: '#222', hat: '#ffcc33', pom: '#fff', skin: '#e9b48e', goggle: '#222a3a', lens: '#ffd27f', board: '#4fd1c5', boardEdge: '#1d2b36', boardArt: '#ffffff' },
   { jacket: '#22a06b', shade: '#17804f', stripe: '#d7ffe9', pants: '#3a2f2a', glove: '#222', hat: '#e8484a', pom: '#fff', skin: '#f1c9a5', goggle: '#222a3a', lens: '#9fe7ff', board: '#e8484a', boardEdge: '#2b1d1d', boardArt: '#ffffff' },
@@ -90,29 +95,44 @@ export class Renderer {
     }
     const L = camL - sx, T = camT - sy;
     ctx.setTransform(s, 0, 0, s, -L * s, -T * s);
+    // Gentle camera sway during Єгер-режим (eases in and out).
+    const j = game.jager;
+    const swayK = j.t > 0 ? clamp(Math.min(j.t, j.max - j.t) / 0.7, 0, 1) : 0;
+    if (swayK > 0) {
+      const cx = L + this.viewW / 2, cy = T + this.viewH / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate(swayK * Math.sin(game.time * 1.8) * 0.024);
+      ctx.translate(-cx, -cy);
+    }
     ctx.fillStyle = SNOW;
-    ctx.fillRect(L - 20, T - 20, this.viewW + 40, this.viewH + 40);
+    ctx.fillRect(L - 60, T - 60, this.viewW + 120, this.viewH + 120);
 
     const vx0 = L - 40, vx1 = L + this.viewW + 40, vy0 = T - 40, vy1 = T + this.viewH + 130;
     const t = game.time;
     this.drawGround(ctx, game, vx0, vy0, vx1, vy1, t);
+    this.drawBallTracks(ctx, game.ballTracks);
     this.drawTrail(ctx, game.trail);
 
-    // Depth-sorted sprites.
+    // Depth-sorted sprites. Rails are long, so look further up for them.
     const list = this.list;
     list.length = 0;
-    game.world.each(vx0, vy0, vx1, vy1, (c) => {
+    game.world.each(vx0, vy0 - 340, vx1, vy1, (c) => {
       for (const o of c.objs) {
-        if (o.x > vx0 - 60 && o.x < vx1 + 60 && o.y > vy0 && o.y < vy1 && !(o.type === 'item' && o.taken)) list.push(o);
+        if (o.x < vx0 - 60 || o.x > vx1 + 60 || o.y >= vy1 || (o.type === 'item' && o.taken)) continue;
+        if (o.y > vy0 || (o.type === 'rail' && o.y + o.len > vy0)) list.push(o);
       }
     });
     for (const n of game.npcs) if (n.y > vy0 && n.y < vy1) list.push(n);
+    for (const b of game.balls) if (b.warn <= 0 && b.y > vy0 && b.y < vy1 + 40) list.push(b);
+    for (const d of game.deer) if (d.y > vy0 && d.y < vy1 + 40) list.push(d);
     const rider = game.rider;
     if (!rider.hidden) list.push(rider);
     list.sort((a, b) => a.y - b.y);
     for (const o of list) {
       if (o === rider) this.drawRider(ctx, game, rider, t);
       else if (o.kind === 'ski' || o.kind === 'board') this.drawNPC(ctx, o);
+      else if (o.type === 'ball') this.drawBall(ctx, o);
+      else if (o.type === 'deer') this.drawDeer(ctx, o);
       else this.drawObj(ctx, o, t);
     }
 
@@ -228,7 +248,8 @@ export class Renderer {
       case 'drift': return this.drawDrift(ctx, o);
       case 'kicker': return this.drawKicker(ctx, o);
       case 'gate': return this.drawGate(ctx, o, t);
-      case 'item': return o.kind === 'cocoa' ? this.drawCocoa(ctx, o, t) : this.drawFlake(ctx, o, t);
+      case 'rail': return this.drawRail(ctx, o);
+      case 'item': return o.kind === 'jager' ? this.drawJager(ctx, o, t) : this.drawFlake(ctx, o, t);
       default:
     }
   }
@@ -478,40 +499,297 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  drawCocoa(ctx, o, t) {
+  /** A generic dark-green bottle of herbal liqueur with an original antler label. */
+  drawJager(ctx, o, t) {
     const bob = Math.sin(t * 3 + o.x * 0.05) * 2;
     const x = o.x, y = o.y;
     ctx.fillStyle = SHADOW;
     ctx.beginPath();
-    ellipse(ctx, x + 3, y + 1, 9, 3);
+    ellipse(ctx, x + 4, y + 1, 10, 3.2);
     ctx.fill();
-    const by = y - 6 + bob;
-    ctx.fillStyle = `rgba(255, 196, 90, ${0.22 + 0.1 * Math.sin(t * 4)})`;
+    ctx.save();
+    ctx.translate(x, y - 5 + bob);
+    ctx.scale(1.25, 1.25);
+    // warm glow
+    ctx.fillStyle = `rgba(255, 150, 50, ${0.22 + 0.1 * Math.sin(t * 4)})`;
     ctx.beginPath();
-    ellipse(ctx, x, by - 8, 15, 15);
+    ellipse(ctx, 0, -12, 15, 15);
     ctx.fill();
-    ctx.fillStyle = '#d93c34';
+    // squarish body with rounded shoulders + short neck
+    ctx.fillStyle = '#1f5130';
     ctx.beginPath();
-    rr(ctx, x - 5.5, by - 16, 11, 17, 3);
+    rr(ctx, -6, -15, 12, 15, 2);
+    ctx.moveTo(-6, -13);
+    ctx.quadraticCurveTo(-6, -18.5, -2.3, -19.5);
+    ctx.lineTo(2.3, -19.5);
+    ctx.quadraticCurveTo(6, -18.5, 6, -13);
+    ctx.closePath();
+    ctx.rect(-2.3, -23.5, 4.6, 4.5);
     ctx.fill();
-    ctx.fillStyle = '#ad2a24';
-    ctx.fillRect(x + 1.5, by - 14, 3, 14);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x - 5.5, by - 10, 11, 3.2);
-    ctx.fillStyle = '#7d8796';
+    // shaded side + highlight
+    ctx.fillStyle = '#123620';
+    ctx.fillRect(2.6, -15, 3.2, 14.5);
+    ctx.fillStyle = 'rgba(190, 255, 210, 0.35)';
+    ctx.fillRect(-5, -15.5, 1.3, 13);
+    // cap
+    ctx.fillStyle = '#c9963a';
     ctx.beginPath();
-    rr(ctx, x - 4.5, by - 20, 9, 5, 1.5);
+    rr(ctx, -2.8, -26.5, 5.6, 3.6, 1);
     ctx.fill();
-    // steam
-    ctx.strokeStyle = 'rgba(150, 170, 200, 0.6)';
-    ctx.lineWidth = 1.5;
+    // label: cream with an orange border and a simple antler pictogram
+    ctx.fillStyle = '#ffe4b8';
     ctx.beginPath();
-    for (const k of [-2, 2]) {
-      const ph = t * 3 + k;
-      ctx.moveTo(x + k, by - 22);
-      ctx.bezierCurveTo(x + k + Math.sin(ph) * 3, by - 26, x + k - Math.sin(ph) * 3, by - 29, x + k, by - 33);
+    rr(ctx, -5, -12.5, 10, 9, 1.2);
+    ctx.fill();
+    ctx.strokeStyle = '#f07a1e';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.strokeStyle = '#7a3d14';
+    ctx.lineWidth = 0.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const sx of [-1, 1]) {
+      ctx.moveTo(sx * 0.7, -6);
+      ctx.quadraticCurveTo(sx * 3.6, -7, sx * 3, -11);
+      ctx.moveTo(sx * 2.3, -7.4);
+      ctx.lineTo(sx * 3.9, -8.4);
+      ctx.moveTo(sx * 3.2, -9.4);
+      ctx.lineTo(sx * 1.9, -10.6);
     }
     ctx.stroke();
+    ctx.fillStyle = '#7a3d14';
+    ctx.beginPath();
+    ellipse(ctx, 0, -5.6, 1.3, 1.1);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Grind rail (round pipe) or wider box, running straight downhill from o.y to o.y + len. */
+  drawRail(ctx, o) {
+    const { x, y, len, hw, h } = o;
+    const y1 = y + len;
+    // little snow run-in at the top
+    ctx.fillStyle = 'rgba(56, 86, 140, 0.18)';
+    ctx.beginPath();
+    ellipse(ctx, x + 4, y - 4, hw + 14, 9);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(x - hw - 12, y - 30);
+    ctx.lineTo(x + hw + 12, y - 30);
+    ctx.lineTo(x + hw + 8, y - h + 2);
+    ctx.lineTo(x - hw - 8, y - h + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d6e3f2';
+    ctx.beginPath();
+    ctx.moveTo(x - hw - 8, y - h + 2);
+    ctx.lineTo(x + hw + 8, y - h + 2);
+    ctx.lineTo(x + hw + 10, y + 2);
+    ctx.lineTo(x - hw - 10, y + 2);
+    ctx.fill();
+    // shadow on the snow
+    ctx.fillStyle = SHADOW;
+    ctx.fillRect(x - hw + 5, y, hw * 2 + 3, len + 3);
+    if (o.box) {
+      // supports are hidden by the box; draw top surface + visible front face
+      ctx.fillStyle = '#ff8a3d';
+      ctx.fillRect(x - hw, y1 - h, hw * 2, h);
+      ctx.fillStyle = '#d96a24';
+      ctx.fillRect(x + hw * 0.4, y1 - h, hw * 0.6, h);
+      ctx.fillStyle = '#e9eff7';
+      ctx.fillRect(x - hw, y - h, hw * 2, len);
+      ctx.fillStyle = '#c3cfdf';
+      ctx.fillRect(x + hw * 0.45, y - h, hw * 0.55, len);
+      ctx.strokeStyle = '#8b98ad';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - hw + 1, y - h); ctx.lineTo(x - hw + 1, y1 - h);
+      ctx.moveTo(x + hw - 1, y - h); ctx.lineTo(x + hw - 1, y1 - h);
+      ctx.stroke();
+      ctx.fillStyle = '#ff8a3d';
+      ctx.fillRect(x - hw + 2.4, y - h, 1.6, len);
+      ctx.fillRect(x + hw - 4, y - h, 1.6, len);
+    } else {
+      // posts
+      ctx.strokeStyle = '#3a4560';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      const posts = Math.max(2, Math.round(len / 90) + 1);
+      for (let k = 0; k < posts; k++) {
+        const py = y + 10 + (k * (len - 20)) / (posts - 1);
+        ctx.moveTo(x, py); ctx.lineTo(x, py - h);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#3a4560';
+      for (let k = 0; k < posts; k++) {
+        const py = y + 10 + (k * (len - 20)) / (posts - 1);
+        ctx.fillRect(x - 4, py - 1, 8, 2.2);
+      }
+      // pipe
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#4a5670';
+      ctx.lineWidth = hw * 2 + 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y - h); ctx.lineTo(x, y1 - h);
+      ctx.stroke();
+      ctx.strokeStyle = '#b9c6d8';
+      ctx.lineWidth = hw * 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x - hw * 0.3, y - h); ctx.lineTo(x - hw * 0.3, y1 - h);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x - hw * 0.45, y - h + 2); ctx.lineTo(x - hw * 0.45, y1 - h - 2);
+      ctx.stroke();
+    }
+    // yellow end markers so the run-out reads clearly
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillRect(x - hw - 0.5, y1 - h - 5, hw * 2 + 1, 4);
+  }
+
+  drawBallTracks(ctx, tracks) {
+    if (!tracks.length) return;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const tr of tracks) {
+      const p = tr.pts;
+      if (p.length < 2) continue;
+      for (const [style, w, ox] of [['rgba(128, 160, 205, 0.32)', tr.w * 1.25, 1], ['rgba(255, 255, 255, 0.55)', tr.w * 0.45, -1.5]]) {
+        ctx.strokeStyle = style;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(p[0].x + ox, p[0].y);
+        for (let i = 1; i < p.length; i++) ctx.lineTo(p[i].x + ox, p[i].y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  drawBall(ctx, b) {
+    const R = b.r, cx = b.x, cy = b.y - R * 0.92;
+    ctx.fillStyle = 'rgba(56, 86, 140, 0.26)';
+    ctx.beginPath();
+    ellipse(ctx, b.x + R * 0.35, b.y + 1, R * 1.15, R * 0.42);
+    ctx.fill();
+    ctx.fillStyle = '#c4d3e8';
+    ctx.beginPath();
+    ellipse(ctx, cx, cy, R, R);
+    ctx.fill();
+    ctx.fillStyle = '#f8fbff';
+    ctx.beginPath();
+    ellipse(ctx, cx - R * 0.14, cy - R * 0.12, R * 0.86, R * 0.86);
+    ctx.fill();
+    // rolling lumps (rotate around the horizontal axis as it rolls downhill)
+    for (let k = 0; k < 6; k++) {
+      const a = b.rot + k * 1.05;
+      const c = Math.cos(a);
+      if (c < 0.1) continue;
+      const px = cx + Math.sin(k * 2.3) * R * 0.55;
+      const py = cy + Math.sin(a) * R * 0.72;
+      ctx.fillStyle = `rgba(150, 175, 212, ${0.55 * c})`;
+      ctx.beginPath();
+      ellipse(ctx, px, py, R * 0.16, R * 0.11 * c + 0.5);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(110, 140, 185, 0.6)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ellipse(ctx, cx, cy, R, R);
+    ctx.stroke();
+  }
+
+  drawDeer(ctx, d) {
+    const dir = d.vx < 0 ? -1 : 1;
+    const shk = 1 / (1 + d.z / 40);
+    ctx.fillStyle = 'rgba(56, 86, 140, 0.22)';
+    ctx.beginPath();
+    ellipse(ctx, d.x + 3, d.y + 2, 17 * shk, 4.5 * shk);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(d.x, d.y - d.z);
+    ctx.scale(dir * 1.15, 1.15);
+    const st = Math.sin(d.ph * TAU);   // leg stretch through the bound
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const leg = (hx, hy, fx, col) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo((hx + fx) / 2 + 1, hy + 6);
+      ctx.lineTo(fx, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#2d1d14';
+      ctx.fillRect(fx - 1.3, -1.6, 2.6, 1.8);
+    };
+    // far legs (darker) then near legs
+    leg(8, -12, 12 + st * 5, '#6a4127');
+    leg(-8, -12, -12 - st * 5, '#6a4127');
+    // neck
+    ctx.strokeStyle = '#a3673a';
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(7, -17);
+    ctx.lineTo(12, -26);
+    ctx.stroke();
+    // body
+    ctx.fillStyle = '#a3673a';
+    ctx.beginPath();
+    ellipse(ctx, 0, -15.5, 12.5, 6.2, -0.06);
+    ctx.fill();
+    ctx.fillStyle = '#8a5530';
+    ctx.beginPath();
+    ellipse(ctx, 1, -18.5, 9, 2.6, -0.06);
+    ctx.fill();
+    ctx.fillStyle = '#ecd3ad';
+    ctx.beginPath();
+    ellipse(ctx, 0, -12, 8.5, 2.6);
+    ctx.fill();
+    // rump patch + tail
+    ctx.fillStyle = '#fbf3e6';
+    ctx.beginPath();
+    ellipse(ctx, -11.2, -16, 2.6, 3.6);
+    ctx.fill();
+    ctx.fillStyle = '#7a4a2a';
+    ctx.beginPath();
+    ellipse(ctx, -13.2, -18.5, 1.6, 2.2, 0.5);
+    ctx.fill();
+    leg(6, -12, 9 + st * 6, '#8a5530');
+    leg(-7, -12, -10 - st * 6, '#8a5530');
+    // head
+    ctx.fillStyle = '#a3673a';
+    ctx.beginPath();
+    ellipse(ctx, 14, -27.5, 4.8, 3.3, 0.35);
+    ctx.fill();
+    ctx.fillStyle = '#7a4a2a';
+    ctx.beginPath();
+    ellipse(ctx, 17.6, -26, 2.1, 1.8, 0.35);
+    ctx.fill();
+    ctx.fillStyle = '#1b1210';
+    ctx.beginPath();
+    ellipse(ctx, 19.2, -25.7, 0.9, 0.9);
+    ellipse(ctx, 14, -28.6, 0.8, 0.8);
+    ctx.fill();
+    // ear
+    ctx.fillStyle = '#8a5530';
+    ctx.beginPath();
+    ellipse(ctx, 10.6, -30.5, 2.8, 1.3, -0.6);
+    ctx.fill();
+    // antlers
+    ctx.strokeStyle = '#efe0c0';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const o of [0, -2.2]) {
+      ctx.moveTo(12.5 + o, -30.5);
+      ctx.quadraticCurveTo(10 + o, -35, 12 + o, -40);
+      ctx.moveTo(11.2 + o, -34.5); ctx.lineTo(14.6 + o, -36.5);
+      ctx.moveTo(11.4 + o, -37.5); ctx.lineTo(8.6 + o, -39.5);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawFlake(ctx, o, t) {
@@ -701,6 +979,30 @@ export class Renderer {
     const shk = 1 / (1 + r.z / 70);
     ellipse(ctx, r.x + 4 + r.z * 0.35, r.y + 2 + r.z * 0.12, 14 * shk, 5 * shk);
     ctx.fill();
+    // Єгер-режим: warm afterimages + glow; flickers in the last 1.5 s.
+    const j = game.jager;
+    if (j.t > 0 && r.crashed <= 0 && !(j.t < 1.5 && Math.floor(t * 8) % 2 === 0)) {
+      const gs = game.ghosts;
+      for (let i = 0; i < gs.length; i++) {
+        const g = gs[i];
+        ctx.globalAlpha = 0.07 + 0.045 * i;
+        ctx.save();
+        ctx.translate(g.x, g.y - g.z);
+        this.drawBoard(ctx, g.a, GHOST_PAL);
+        this.drawFigure(ctx, GHOST_PAL, { a: g.a, crouch: 0.4, lean: g.lean, wide: 0.6, back: false, arms: 'out' });
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      const gy = r.y - r.z - 14;
+      const pulse = 0.38 + 0.1 * Math.sin(t * 10);
+      const g = ctx.createRadialGradient(r.x, gy, 2, r.x, gy, 34);
+      g.addColorStop(0, `rgba(255, 190, 80, ${pulse})`);
+      g.addColorStop(1, 'rgba(255, 140, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ellipse(ctx, r.x, gy, 34, 34);
+      ctx.fill();
+    }
     if (blink) ctx.globalAlpha = 0.45;
     ctx.save();
     ctx.translate(r.x, r.y - r.z);
@@ -723,13 +1025,14 @@ export class Renderer {
       return;
     }
     const spin = r.air ? r.spin : 0;
-    const a = r.ang + spin;
+    const a = game.riderAngle();
     const c = Math.cos(spin);
     const scale = 1 + r.z / 260;
     ctx.scale(scale, scale);
     this.drawBoard(ctx, a, P);
     let arms = 'out';
-    if (r.air && r.grab > 0) arms = 'grab';
+    if (r.grind) arms = 'brake';
+    else if (r.air && r.grab > 0) arms = 'grab';
     else if (r.tuck && !r.air) arms = 'tuck';
     else if (r.brake && !r.air) arms = 'brake';
     const wide = 0.25 + 0.75 * Math.abs(Math.sin(a)) * 0.6 + 0.4 * Math.abs(c);
@@ -908,6 +1211,22 @@ export class Renderer {
       ctx.fillRect(0, 0, W, H);
       return;
     }
+    const j = game.jager;
+    if (j.t > 0) {
+      const k = clamp(Math.min(j.t, j.max - j.t) / 0.5, 0, 1) * (j.t < 1.5 && Math.floor(t * 8) % 2 === 0 ? 0.4 : 1);
+      const e = 40 * this.ui;
+      const a = 0.22 * k;
+      const edge = (x0, y0, x1, y1, x, y, w, h) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, `rgba(255, 150, 40, ${a})`);
+        g.addColorStop(1, 'rgba(255, 150, 40, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, w, h);
+      };
+      edge(0, 0, e, 0, 0, 0, e, H);
+      edge(W, 0, W - e, 0, W - e, 0, e, H);
+      edge(0, H, 0, H - e, 0, H - e, W, e);
+    }
     const p = game.avProximity;
     if (p > 0.55) {
       // pulsing red frame
@@ -1027,6 +1346,27 @@ export class Renderer {
       if (!wide) y = by + bh + 8 * u;
     }
 
+    // Єгер-режим timer
+    const j = game.jager;
+    if (j.t > 0) {
+      const jw = 150 * u, jh = 34 * u;
+      const warn = j.t < 1.5;
+      const on = !warn || Math.floor(game.time * 8) % 2 === 1;
+      this.panel(ctx, pad, y, jw, jh, 10 * u, 'rgba(84, 40, 6, 0.7)');
+      this.text(ctx, 'Єгер-режим', pad + 10 * u, y + 15 * u, 12 * u, { weight: 900, color: on ? '#ffb35a' : '#fff1dc' });
+      this.text(ctx, '×2', pad + jw - 10 * u, y + 15 * u, 12 * u, { weight: 900, align: 'right', color: '#ffffff' });
+      const bx = pad + 10 * u, bw = jw - 20 * u, by = y + 21 * u, bh = 6 * u;
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      rr(ctx, bx, by, bw, bh, bh / 2);
+      ctx.fill();
+      ctx.fillStyle = on ? '#ff9a2e' : '#ffe1b0';
+      ctx.beginPath();
+      rr(ctx, bx, by, Math.max(bh, bw * clamp(j.t / j.max, 0, 1)), bh, bh / 2);
+      ctx.fill();
+      y += jh + 6 * u;
+    }
+
     // combo
     if (game.combo > 1 && game.comboT > 0) {
       const text = `Комбо ×${Math.min(game.combo, 5)}`;
@@ -1051,6 +1391,40 @@ export class Renderer {
         ctx.lineTo(ax - 9 * u, ay + 10 * u);
         ctx.fill();
       }
+    }
+
+    // incoming snowball warnings at the top edge
+    const camL = game.cam.x - this.viewW / 2;
+    for (const b of game.balls) {
+      if (b.warn <= 0) continue;
+      const k = 1 - b.warn / b.warnMax;
+      const bx = clamp((b.x - camL) * this.scale, 28 * u, W - 28 * u);
+      const by = 34 * u + Math.sin(game.time * 14) * 2 * u;
+      const flash = Math.floor(game.time * 8) % 2 === 0;
+      ctx.fillStyle = 'rgba(14, 30, 58, 0.75)';
+      ctx.beginPath();
+      ellipse(ctx, bx, by, 21 * u, 21 * u);
+      ctx.fill();
+      ctx.strokeStyle = flash ? '#ff6b5e' : '#ffd84a';
+      ctx.lineWidth = 3 * u;
+      ctx.beginPath();
+      ctx.arc(bx, by, 21 * u, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - k));
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ellipse(ctx, bx, by, 11 * u, 11 * u);
+      ctx.fill();
+      ctx.fillStyle = '#b5c7e0';
+      ctx.beginPath();
+      ellipse(ctx, bx + 3 * u, by + 3 * u, 3 * u, 2.4 * u);
+      ctx.fill();
+      ctx.fillStyle = flash ? '#ff6b5e' : '#ffd84a';
+      ctx.beginPath();
+      ctx.moveTo(bx - 9 * u, by + 25 * u);
+      ctx.lineTo(bx + 9 * u, by + 25 * u);
+      ctx.lineTo(bx, by + 36 * u);
+      ctx.fill();
+      this.text(ctx, '!', bx + 22 * u, by - 8 * u, 18 * u, { weight: 900, color: '#ff6b5e', stroke: 'rgba(14, 30, 58, 0.85)' });
     }
   }
 
@@ -1099,8 +1473,8 @@ export class Renderer {
     ctx.fillRect(0, 0, W, H);
     const touch = this.touch;
     const lines = touch
-      ? [['◀ ▶', 'поворот дошки'], ['▼', 'присісти й розігнатися'], ['▲', 'гальмувати'], ['★', 'стрибок, у повітрі — ґреб'], ['◀ ▶ у повітрі', 'оберти 180°/360°…']]
-      : [['← →', 'поворот дошки'], ['↓', 'прямо вниз і розгін'], ['↑', 'гальмувати'], ['Пробіл', 'стрибок, у повітрі — ґреб'], ['← → у повітрі', 'оберти 180°/360°…'], ['P · M', 'пауза · звук']];
+      ? [['◀ ▶', 'поворот дошки'], ['▼', 'присісти й розігнатися'], ['▲', 'гальмувати'], ['★', 'стрибок, у повітрі — ґреб'], ['◀ ▶ у повітрі', 'оберти 180°/360°…'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2']]
+      : [['← →', 'поворот дошки'], ['↓', 'прямо вниз і розгін'], ['↑', 'гальмувати'], ['Пробіл', 'стрибок, у повітрі — ґреб'], ['← → у повітрі', 'оберти 180°/360°…'], ['Рейка', 'заїдь рівно — ґрайнд'], ['Єгер', 'турбо, таран і очки ×2'], ['P · M', 'пауза · звук']];
     const lh = 21 * u;
     const w = Math.min(400 * u, W - 24);
     const h = 150 * u + lines.length * lh + 92 * u;

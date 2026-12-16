@@ -1,5 +1,5 @@
 /* Powder Run service worker: stale-while-revalidate, offline-first. */
-const CACHE_NAME = 'powderrun-v2';
+const CACHE_NAME = 'powderrun-v3';
 
 // === PRECACHE LIST (relative URLs; adjust the js entries as modules are added) ===
 const PRECACHE = [
