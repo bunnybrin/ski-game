@@ -111,6 +111,32 @@ export function createAudio() {
     warn(t) { tone(620, t, 0.12, { type: 'square', vol: 0.09 }); tone(620, t + 0.18, 0.12, { type: 'square', vol: 0.09 }); },
     roll(t) { burst(t, 0.7, { freq: 300, freqTo: 900, vol: 0.22 }); },
     expire(t) { tone(660, t, 0.18, { type: 'triangle', slideTo: 330, vol: 0.18 }); },
+    zone(t) {
+      // soft two-note chime when entering a new zone
+      [659.25, 987.77].forEach((f, i) => tone(f, t + i * 0.12, 0.5, { type: 'sine', vol: 0.16, attack: 0.02 }));
+      tone(1318.5, t + 0.24, 0.6, { type: 'triangle', vol: 0.06, attack: 0.03 });
+    },
+    flip(t) { burst(t, 0.22, { type: 'bandpass', freq: 600, freqTo: 1800, vol: 0.12, q: 1.2 }); },
+    grab(t) { tone(420, t, 0.07, { type: 'triangle', vol: 0.12 }); burst(t, 0.06, { type: 'highpass', freq: 3000, vol: 0.05 }); },
+    pipe(t) {
+      tone(240, t, 0.25, { type: 'triangle', slideTo: 620, vol: 0.2 });
+      burst(t, 0.3, { type: 'bandpass', freq: 900, freqTo: 2600, vol: 0.14, q: 0.9 });
+    },
+    sketchy(t) { tone(392, t, 0.12, { type: 'triangle', vol: 0.18 }); tone(330, t + 0.09, 0.2, { type: 'triangle', vol: 0.16 }); },
+    splash(t) {
+      burst(t, 0.5, { type: 'lowpass', freq: 1400, freqTo: 250, vol: 0.4 });
+      tone(500, t + 0.02, 0.18, { type: 'sine', slideTo: 180, vol: 0.18 });
+    },
+    horn(t) {
+      // groomer: two-tone horn + diesel start
+      tone(233, t, 0.32, { type: 'sawtooth', vol: 0.07, attack: 0.02 });
+      tone(294, t, 0.32, { type: 'sawtooth', vol: 0.06, attack: 0.02 });
+      tone(233, t + 0.4, 0.4, { type: 'sawtooth', vol: 0.07, attack: 0.02 });
+      tone(294, t + 0.4, 0.4, { type: 'sawtooth', vol: 0.06, attack: 0.02 });
+    },
+    engine(t) {
+      for (let i = 0; i < 4; i++) burst(t + i * 0.13, 0.11, { type: 'lowpass', freq: 220, freqTo: 90, vol: 0.16, q: 2 });
+    },
     record(t) { [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, t + i * 0.09, 0.22, { type: 'triangle', vol: 0.25 })); }
   };
 

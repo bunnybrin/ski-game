@@ -1,5 +1,5 @@
 /* Powder Run service worker: stale-while-revalidate, offline-first. */
-const CACHE_NAME = 'powderrun-v3';
+const CACHE_NAME = 'powderrun-v4';
 
 // === PRECACHE LIST (relative URLs; adjust the js entries as modules are added) ===
 const PRECACHE = [
@@ -19,7 +19,10 @@ const PRECACHE = [
   'js/world.js',
   'js/render.js',
   'js/particles.js',
-  'js/util.js'
+  'js/util.js',
+  'js/zones.js',
+  'js/tricks.js',
+  'js/scenery.js'
 ];
 // === END PRECACHE LIST ===
 

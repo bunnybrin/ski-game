@@ -166,7 +166,17 @@ if (DEBUG) {
     rock: (d) => game.debugRock(d),
     rail: (d, len, box) => game.debugRail(d, len, box),
     snowball: (dx, warn) => game.debugSnowball(dx, warn),
-    deer: (side, aheadT) => game.debugDeer(side, aheadT)
+    deer: (side, aheadT) => game.debugDeer(side, aheadT),
+    zone: (name, offM) => game.debugZone(name, offM),
+    pipe: () => game.debugZone('pipe'),
+    zoneInfo: () => (game.zone ? { key: game.zone.key, name: game.zone.def.name, y0: game.zone.y0, y1: game.zone.y1, ax: game.zone.ax } : null),
+    zones: (n = 12) => game.world.plan.list.slice(0, n).map((z) => z.key),
+    ratrak: (mode, side) => game.debugRatrak(mode, side),
+    snowman: (d) => game.debugSnowman(d),
+    hut: (d, ramp) => game.debugHut(d, ramp),
+    hole: (d) => game.debugHole(d),
+    calm: (on = true) => { game.calm = on; },
+    pause: () => { if (state === 'playing') state = 'paused'; }
   };
 }
 
